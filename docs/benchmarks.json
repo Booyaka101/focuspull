@@ -1,0 +1,70 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "vram_gb": 23.99,
+  "results": [
+    {
+      "backend": "vda-metric-small",
+      "resolution": "1920x1080",
+      "frames": 36,
+      "precision": "bf16",
+      "load_s": 1.35,
+      "infer_s": 4.01,
+      "fps": 8.97,
+      "peak_alloc_vram_gb": 2.6,
+      "peak_reserved_vram_gb": 3.09,
+      "focallength_px": 2058.7,
+      "depth_min_m": 2.57,
+      "depth_median_m": 9.4,
+      "depth_max_m": 200.0,
+      "temporal_mad_m": 0.2288
+    },
+    {
+      "backend": "vda-metric-small",
+      "resolution": "3840x2160",
+      "frames": 24,
+      "precision": "bf16",
+      "load_s": 0.63,
+      "infer_s": 5.39,
+      "fps": 4.45,
+      "peak_alloc_vram_gb": 2.42,
+      "peak_reserved_vram_gb": 4.07,
+      "focallength_px": 4117.5,
+      "depth_min_m": 2.18,
+      "depth_median_m": 6.58,
+      "depth_max_m": 200.0,
+      "temporal_mad_m": 0.2631
+    },
+    {
+      "backend": "depthpro2-l",
+      "resolution": "1920x1080",
+      "frames": 36,
+      "precision": "bf16",
+      "load_s": 5.02,
+      "infer_s": 20.98,
+      "fps": 1.72,
+      "peak_alloc_vram_gb": 8.7,
+      "peak_reserved_vram_gb": 13.04,
+      "focallength_px": 3726.0,
+      "depth_min_m": 3.99,
+      "depth_median_m": 76.48,
+      "depth_max_m": 200.0,
+      "temporal_mad_m": 0.4896
+    },
+    {
+      "backend": "depthpro2-l",
+      "resolution": "3840x2160",
+      "frames": 24,
+      "precision": "bf16",
+      "load_s": 4.26,
+      "infer_s": 15.89,
+      "fps": 1.51,
+      "peak_alloc_vram_gb": 8.52,
+      "peak_reserved_vram_gb": 12.86,
+      "focallength_px": 8114.1,
+      "depth_min_m": 4.03,
+      "depth_median_m": 78.81,
+      "depth_max_m": 200.0,
+      "temporal_mad_m": 0.5669
+    }
+  ]
+}

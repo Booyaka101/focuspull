@@ -1,0 +1,45 @@
+FocusPull - Dual Licensing (AGPL-3.0-or-later + Commercial License)
+Copyright (C) 2026 Christo Bosch (Booyaka101) <cbosch101@gmail.com>
+
+This software is dual-licensed:
+
+1. Open Source License: GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
+2. Commercial License: Available directly from Christo Bosch (cbosch101@gmail.com)
+   for proprietary integration, closed-source redistribution, or hosted/SaaS use
+   without AGPL-3.0 source-disclosure obligations.
+
+================================================================================
+THIRD-PARTY NOTICES
+================================================================================
+
+- Inference architecture modules under `src/focuspull/backends/_vda/` derive from
+  DepthAnything/Video-Depth-Anything (Copyright 2025 Bytedance Ltd. and/or its
+  affiliates), licensed under the Apache License, Version 2.0.
+- Model weights are NOT bundled or redistributed by FocusPull. They are downloaded
+  at runtime from Hugging Face directly by the user:
+  * depth-anything/Metric-Video-Depth-Anything-Small: Apache-2.0 (default)
+  * depth-anything/Metric-Video-Depth-Anything-Large: CC-BY-NC-4.0 (opt-in)
+  * apple/DepthPro2-S/B/L/H and apple/DepthPro2-focal: Apple Machine Learning
+    Research Model License (apple-amlr, non-commercial research opt-in)
+
+================================================================================
+GNU AFFERO GENERAL PUBLIC LICENSE
+Version 3, 19 November 2007
+================================================================================
+
+Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+Everyone is permitted to copy and distribute verbatim copies of this license
+document, but changing it is not allowed.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License along
+with this program (full text at https://www.gnu.org/licenses/agpl-3.0.txt).
+If not, see <https://www.gnu.org/licenses/>.

@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Vite
+web/node_modules/
+web/dist/
+web/.vite/
+npm-debug.log*
+
+# Runtime caches, outputs, and downloaded weights
+.focuspull_cache/
+checkpoints/
+outputs/
+*.pth
+*.safetensors
+*.exr
+*.mp4
+*.mov
+!examples/*.mp4
+!docs/*.png
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
