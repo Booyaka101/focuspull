@@ -264,7 +264,8 @@ def read_frame_at(path: str | Path, frame_idx: int) -> np.ndarray:
         fps = float(stream.average_rate) if stream.average_rate else 24.0
         # Seek close to the target timestamp on long clips, then step accurately.
         if frame_idx > 30 and stream.time_base and fps > 0:
-            target_pts = int(max(0.0, (frame_idx - 12) / fps) / float(stream.time_base))
+            start_pts = int(stream.start_time or 0)
+            target_pts = start_pts + int(max(0.0, (frame_idx - 12) / fps) / float(stream.time_base))
             try:
                 container.seek(target_pts, stream=stream, backward=True, any_frame=False)
             except av.AVError:
@@ -273,7 +274,7 @@ def read_frame_at(path: str | Path, frame_idx: int) -> np.ndarray:
             last_rgb = None
             for frame in container.decode(stream):
                 if frame.pts is not None and stream.time_base:
-                    est_idx = int(round(float(frame.pts) * float(stream.time_base) * fps))
+                    est_idx = int(round(float(frame.pts - start_pts) * float(stream.time_base) * fps))
                 else:
                     est_idx = 0 if current is None else current + 1
                 current = est_idx

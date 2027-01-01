@@ -18,7 +18,7 @@ import uvicorn
 
 from . import __version__
 from .backends import DEFAULT_BACKEND_ID, ConsentError
-from .bokeh import VALID_APERTURE_SHAPES, ApertureShape
+from .bokeh import SENSOR_PRESETS, VALID_APERTURE_SHAPES, ApertureShape, resolve_sensor_width_mm
 from .cache import CacheDType, CacheError
 from .color import VALID_COLOR_SPACES, ColorSpace
 from .exporter import (
@@ -176,10 +176,20 @@ def render(
     focus_m: Optional[float] = typer.Option(None, "--focus-m", help="Single constant focus distance in meters."),
     fstop: float = typer.Option(2.0, "--fstop", help="Default aperture f-stop (1.2 - 16.0)."),
     aperture: str = typer.Option("circular", "--aperture", help="Aperture blades: circular, 6-blade, 8-blade, anamorphic."),
+    sensor_width: str = typer.Option(
+        "full_frame",
+        "--sensor-width",
+        help=f"Sensor width preset ({', '.join(SENSOR_PRESETS)}) or custom mm value.",
+    ),
     color_space: str = typer.Option("srgb", "--color-space", help="Transfer curve: srgb, rec709, slog3, vlog, apple_log, acescct."),
     edge_refine: bool = typer.Option(False, "--edge-refine/--no-edge-refine", help="Apply RGB-guided depth edge refinement."),
     max_blur: float = typer.Option(36.0, "--max-blur", help="Maximum bokeh blur radius in pixels."),
     highlight_gain: float = typer.Option(1.6, "--highlight-gain", help="Linear-light specular highlight bloom gain."),
+    highlight_threshold: Optional[float] = typer.Option(
+        None,
+        "--highlight-threshold",
+        help="Scene-linear bloom threshold in [0.2, 4.0] (default: color-space preset).",
+    ),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Rendered video output path."),
     video_format: str = typer.Option("mp4_h264", "--format", "-f", help="Video format: mp4_h264, mp4_hevc, prores_422_hq."),
     backend: str = typer.Option(DEFAULT_BACKEND_ID, "--backend", "-b", help="Depth backend ID."),
@@ -198,6 +208,13 @@ def render(
         _fail(f"Invalid --color-space '{color_space}'. Choose from: {', '.join(VALID_COLOR_SPACES)}")
     if video_format not in ("mp4_h264", "mp4_hevc", "prores_422_hq"):
         _fail(f"Invalid --format '{video_format}'. Choose from: mp4_h264, mp4_hevc, prores_422_hq")
+    if highlight_threshold is not None and not (0.2 <= highlight_threshold <= 4.0):
+        _fail(f"Invalid --highlight-threshold '{highlight_threshold}'. Expected value in [0.2, 4.0].")
+    try:
+        sensor_width_mm = resolve_sensor_width_mm(sensor_width)
+    except ValueError as exc:
+        _fail(str(exc))
+        return
 
     ap_shape: ApertureShape = aperture  # type: ignore[assignment]
     cspace: ColorSpace = color_space  # type: ignore[assignment]
@@ -252,8 +269,10 @@ def render(
                 out_path,
                 video_format=vfmt,
                 aperture_shape=ap_shape,
+                sensor_width_mm=sensor_width_mm,
                 max_blur_px=max_blur,
                 highlight_gain=highlight_gain,
+                highlight_threshold=highlight_threshold,
                 color_space=cspace,
                 edge_refine=edge_refine,
                 progress_cb=_cli_progress("render"),
@@ -287,6 +306,7 @@ def render(
                     track=track,
                     focal_length_px=cache.meta.focallength_px,
                     width=cache.meta.width,
+                    sensor_width_mm=sensor_width_mm,
                     max_blur_px=max_blur,
                 )
                 typer.echo(f"  Resolve Free macro: {rpath.resolve()}")
@@ -299,6 +319,7 @@ def render(
                     track=track,
                     focal_length_px=cache.meta.focallength_px,
                     width=cache.meta.width,
+                    sensor_width_mm=sensor_width_mm,
                     aperture_shape=ap_shape,
                     max_blur_px=max_blur,
                 )

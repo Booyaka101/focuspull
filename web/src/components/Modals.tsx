@@ -118,6 +118,7 @@ interface ExportModalProps {
   open: boolean;
   defaultDir: string;
   apertureShape: ApertureShape;
+  sensorWidthMm: number;
   maxBlurPx: number;
   highlightGain: number;
   colorSpace: ColorSpace;
@@ -138,6 +139,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   open,
   defaultDir,
   apertureShape,
+  sensorWidthMm,
   maxBlurPx,
   highlightGain,
   colorSpace,
@@ -218,7 +220,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <span className="switch-copy">
               <span className="switch-title">Rendered rack-focus video</span>
               <span className="switch-sub">
-                {apertureShape} · {colorSpace.toUpperCase()} · max {maxBlurPx}px · bloom {highlightGain.toFixed(1)}x
+                {apertureShape} · {sensorWidthMm}mm · {colorSpace.toUpperCase()} · max {maxBlurPx}px · bloom {highlightGain.toFixed(1)}x
                 {edgeRefine ? " · RGB edge refine" : ""}
               </span>
             </span>
@@ -291,7 +293,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           <label className="switch-row">
             <span className="switch-copy">
-              <span className="switch-title">Blender 4.x Compositor Python script</span>
+              <span className="switch-title">Blender 4.x / 5.0+ Compositor Python script</span>
               <span className="switch-sub">Defocus Z-buffer graph with animated camera DOF</span>
             </span>
             <span className="sw-control">

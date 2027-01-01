@@ -251,15 +251,49 @@ def test_real_end_to_end_depth_render_exr_and_playwright_ui(tmp_path):
             page.mouse.up()
             time.sleep(0.25)
 
-            # Switch transfer curve to Sony S-Log3 and enable RGB-guided edge refinement.
+            # Switch transfer curve to Sony S-Log3, sensor preset to Super35, and enable RGB-guided edge refinement.
             page.get_by_test_id("color-space-select").select_option("slog3")
+            page.get_by_test_id("sensor-width-select").select_option("24.89")
             page.get_by_test_id("edge-refine-toggle").check(force=True)
             time.sleep(0.2)
 
-            # Click Auto-Track Subject from the clicked reticle -> verify tracking notice appears.
+            # Verify upsertKeyframe preserves existing easing (hold) and slider divergence shows indicator.
+            kf_row = page.locator(".kf-row").first
+            kf_row.click()
+            ease_btn = kf_row.locator(".kf-ease")
+            while ease_btn.inner_text().strip().lower() != "hold":
+                ease_btn.click()
+                time.sleep(0.1)
+            page.locator("#focus-range").fill("6.5")
+            page.locator("#focus-range").dispatch_event("input")
+            dirty_pill = page.get_by_test_id("slider-dirty-indicator")
+            dirty_pill.wait_for(state="visible", timeout=5_000)
+            dirty_pill.click()
+            time.sleep(0.2)
+            assert ease_btn.inner_text().strip().lower() == "hold"
+
+            # Record clicked reticle on first keyframe (moved off frame 0 by drag above), then scrub away and verify Auto-Track sends reticle.frame.
+            first_kf_row = page.locator(".kf-row").first
+            first_kf_row.click()
+            expected_reticle_frame = int(first_kf_row.locator(".kf-frame").inner_text().strip().lstrip("F"))
+            time.sleep(0.15)
+            page.mouse.click(box["x"] + box["width"] * 0.28, box["y"] + box["height"] * 0.55)
+            time.sleep(0.2)
+            page.mouse.click(sbox["x"] + sbox["width"] * 0.55, sbox["y"] + sbox["height"] * 0.5)
+            time.sleep(0.2)
+            track_payloads: list[dict] = []
+
+            def _capture_track(req):
+                if req.method == "POST" and req.url.endswith("/api/track"):
+                    track_payloads.append(req.post_data_json)
+
+            page.on("request", _capture_track)
             page.get_by_test_id("auto-track-btn").click()
             page.get_by_test_id("track-notice").wait_for(state="visible", timeout=10_000)
             assert "Auto-tracked 36 frames" in page.get_by_test_id("track-notice").inner_text()
+            assert track_payloads and track_payloads[0]["frame"] == expected_reticle_frame, (
+                f"Expected reticle.frame={expected_reticle_frame}, got {track_payloads}"
+            )
 
             # Verify non-commercial consent modal gates depthpro2-l in UI without console errors.
             if not page.get_by_test_id("backend-select").is_visible():

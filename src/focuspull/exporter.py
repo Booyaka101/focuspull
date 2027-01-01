@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pprint
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,11 +13,18 @@ import cv2
 import numpy as np
 import OpenEXR
 
+from . import __version__
 from .backends.base import sanitize_depth_meters
-from .bokeh import ApertureShape, BokehParams, BokehRenderer
+from .bokeh import (
+    DEFAULT_SENSOR_WIDTH_MM,
+    ApertureShape,
+    BokehParams,
+    BokehRenderer,
+    resolve_sensor_width_mm,
+)
 from .cache import DepthCache
-from .color import ColorSpace
-from .keyframes import FocusTrack
+from .color import ColorSpace, default_highlight_threshold
+from .keyframes import FocusKeyframe, FocusTrack
 from .refine import refine_depth_map
 from .video import iter_video_frames, probe_video, require_tool
 
@@ -231,6 +239,51 @@ class RenderResult:
     fps: float
 
 
+def _nvenc_to_sw_cmd(cmd: list[str], nvenc_codec: str) -> tuple[list[str], str]:
+    """Rewrite NVENC encoder flag-value pairs to software x264/x265 without altering path tokens."""
+    fallback_codec = "libx264" if nvenc_codec == "h264_nvenc" else "libx265"
+    out = list(cmd)
+    limit = max(0, len(out) - 1)
+    i = 0
+    while i < limit:
+        flag = out[i]
+        if flag == "-i" and i + 1 < limit:
+            i += 2
+        elif flag == "-c:v" and i + 1 < limit and out[i + 1] == nvenc_codec:
+            out[i + 1] = fallback_codec
+            i += 2
+        elif flag == "-preset" and i + 1 < limit:
+            out[i + 1] = "medium"
+            i += 2
+        elif flag == "-cq" and i + 1 < limit:
+            out[i] = "-crf"
+            i += 2
+        else:
+            i += 1
+    return out, fallback_codec
+
+
+def _format_resolve_keyframes(keyframes: list[FocusKeyframe], attr: str, precision: int) -> str:
+    """Serialize FocusTrack keyframes as Fusion BezierSpline entries with step-hold flags."""
+    lines: list[str] = []
+    prev_easing: str | None = None
+    for kf in keyframes:
+        flags: list[str] = []
+        if kf.easing == "linear":
+            flags.append("Linear = true")
+        elif kf.easing == "hold":
+            flags.append("StepOut = true")
+        else:
+            flags.append("Linear = false")
+        if prev_easing == "hold":
+            flags.append("StepIn = true")
+        value = getattr(kf, attr)
+        flag_str = "{ " + ", ".join(flags) + " }"
+        lines.append(f"\t\t\t\t[{kf.frame}] = {{ {value:.{precision}f}, Flags = {flag_str} }},")
+        prev_easing = kf.easing
+    return "\n".join(lines)
+
+
 def render_bokeh_video(
     cache: DepthCache,
     track: FocusTrack,
@@ -238,9 +291,10 @@ def render_bokeh_video(
     *,
     video_format: VideoFormat = "mp4_h264",
     aperture_shape: ApertureShape = "circular",
+    sensor_width_mm: float = DEFAULT_SENSOR_WIDTH_MM,
     max_blur_px: float = 36.0,
     highlight_gain: float = 1.6,
-    highlight_threshold: float = 0.85,
+    highlight_threshold: float | None = None,
     num_layers: int = 9,
     color_space: ColorSpace = "srgb",
     edge_refine: bool = False,
@@ -252,6 +306,12 @@ def render_bokeh_video(
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg = require_tool("ffmpeg")
+    sensor_mm = resolve_sensor_width_mm(sensor_width_mm)
+    resolved_threshold = (
+        default_highlight_threshold(color_space)
+        if highlight_threshold is None
+        else float(highlight_threshold)
+    )
 
     video_src = Path(cache.meta.working_video_path)
     if not video_src.exists():
@@ -288,10 +348,11 @@ def render_bokeh_video(
                     focus_m=focus_m,
                     fstop=fstop,
                     focal_length_px=cache.meta.focallength_px,
+                    sensor_width_mm=sensor_mm,
                     aperture_shape=aperture_shape,
                     max_blur_px=max_blur_px,
                     highlight_gain=highlight_gain,
-                    highlight_threshold=highlight_threshold,
+                    highlight_threshold=resolved_threshold,
                     num_layers=num_layers,
                     color_space=color_space,
                     edge_refine=edge_refine,
@@ -319,10 +380,7 @@ def render_bokeh_video(
     except ExportError as exc:
         # Retry with software x264/x265 if NVENC driver session limit or unsupported card fails.
         if codec_used in ("h264_nvenc", "hevc_nvenc"):
-            fallback_codec = "libx264" if codec_used == "h264_nvenc" else "libx265"
-            sw_cmd = [fallback_codec if c == codec_used else c for c in cmd]
-            sw_cmd = ["medium" if c == "p5" else ("-crf" if c == "-cq" else c) for c in sw_cmd]
-            codec_used = fallback_codec
+            sw_cmd, codec_used = _nvenc_to_sw_cmd(cmd, codec_used)
             count = _run_encode(sw_cmd)
         else:
             raise ExportError(f"FFmpeg export failed ({codec_used}): {exc}") from exc
@@ -344,23 +402,19 @@ def export_resolve_setting(
     track: FocusTrack,
     focal_length_px: float,
     width: int,
+    sensor_width_mm: float = DEFAULT_SENSOR_WIDTH_MM,
     max_blur_px: float = 28.0,
 ) -> Path:
     """Write a DaVinci Resolve Free Fusion ``.setting`` VariBlur macro driven by the EXR Z sequence."""
     dst = Path(output_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
     exr_str = str(Path(exr_first_frame).resolve()).replace("\\", "\\\\")
-    f_m = (focal_length_px * 36.0 / max(1, width)) / 1000.0
+    sensor_mm = resolve_sensor_width_mm(sensor_width_mm)
+    f_m = (focal_length_px * sensor_mm / max(1, width)) / 1000.0
     kf0 = track.keyframes[0]
 
-    focus_keys = "\n".join(
-        f"\t\t\t\t[{kf.frame}] = {{ {kf.focus_m:.4f}, Flags = {{ Linear = {'true' if kf.easing == 'linear' else 'false'} }} }},"
-        for kf in track.keyframes
-    )
-    fstop_keys = "\n".join(
-        f"\t\t\t\t[{kf.frame}] = {{ {kf.fstop:.3f}, Flags = {{ Linear = {'true' if kf.easing == 'linear' else 'false'} }} }},"
-        for kf in track.keyframes
-    )
+    focus_keys = _format_resolve_keyframes(track.keyframes, "focus_m", 4)
+    fstop_keys = _format_resolve_keyframes(track.keyframes, "fstop", 3)
 
     content = f"""{{
 \tTools = ordered() {{
@@ -417,7 +471,8 @@ def export_resolve_setting(
 \t\t\t\t\t\tNumberIn2 = Input {{ SourceOp = "FocusPull_FStopCurve", Source = "Value" }},
 \t\t\t\t\t\tNumberIn3 = Input {{ Value = {focal_length_px:.4f} }},
 \t\t\t\t\t\tNumberIn4 = Input {{ Value = {f_m:.6f} }},
-\t\t\t\t\t\tRedExpression = Input {{ Value = "min(1.0, ((n3 * n4) / max(0.01, n2 * max(0.02, n1 - n4))) * abs(max(0.05, r1) - n1) / max(0.05, r1) / {max_blur_px:.2f})" }},
+\t\t\t\t\t\tNumberIn5 = Input {{ Expression = "FocusPull_VariBlur.BlurSize" }},
+\t\t\t\t\t\tRedExpression = Input {{ Value = "min(1.0, ((n3 * n4) / max(0.01, n2 * max(0.02, n1 - n4))) * abs(max(0.05, r1) - n1) / max(0.05, r1) / max(0.01, n5))" }},
 \t\t\t\t\t\tGreenExpression = Input {{ Value = "r" }},
 \t\t\t\t\t\tBlueExpression = Input {{ Value = "r" }},
 \t\t\t\t\t\tAlphaExpression = Input {{ Value = "1" }},
@@ -457,10 +512,11 @@ def export_blender_script(
     track: FocusTrack,
     focal_length_px: float,
     width: int,
+    sensor_width_mm: float = DEFAULT_SENSOR_WIDTH_MM,
     aperture_shape: ApertureShape = "circular",
     max_blur_px: float = 36.0,
 ) -> Path:
-    """Write a Blender 4.x Compositor Python script that wires footage + EXR Z-depth -> Defocus."""
+    """Write a Blender 4.x / 5.0+ Compositor Python script that wires footage + EXR Z-depth -> Defocus."""
     dst = Path(output_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
     bokeh_map = {
@@ -470,12 +526,13 @@ def export_blender_script(
         "anamorphic": "CIRCLE",
     }
     blender_bokeh = bokeh_map.get(aperture_shape, "CIRCLE")
-    focal_mm = round(focal_length_px * 36.0 / max(1, width), 2)
-    kf_json = json.dumps(track.to_list(), indent=4)
+    sensor_mm = resolve_sensor_width_mm(sensor_width_mm)
+    focal_mm = round(focal_length_px * sensor_mm / max(1, width), 2)
+    kf_py = pprint.pformat(track.to_list(), indent=4, sort_dicts=False)
     vid_str = str(Path(video_path).resolve())
     exr_str = str(Path(exr_first_frame).resolve())
 
-    script = f'''"""Auto-generated by FocusPull v1.0.0 for Blender 4.x Compositor.
+    script = f'''"""Auto-generated by FocusPull v{__version__} for Blender 4.x / 5.0+ Compositor.
 
 Run from Blender's Scripting workspace or via:
     blender --background --python "{dst.name}"
@@ -486,19 +543,27 @@ import bpy
 VIDEO_PATH = r"{vid_str}"
 EXR_FIRST_FRAME = r"{exr_str}"
 FOCAL_MM = {focal_mm}
+SENSOR_WIDTH_MM = {sensor_mm:.2f}
 MAX_BLUR_PX = {max_blur_px:.2f}
 BOKEH_SHAPE = "{blender_bokeh}"
-KEYFRAMES = {kf_json}
+KEYFRAMES = {kf_py}
 
 
 def build_focuspull_compositor():
     scene = bpy.context.scene
-    scene.use_nodes = True
-    tree = scene.node_tree
+    is_blender_5 = bpy.app.version >= (5, 0, 0)
+    if is_blender_5:
+        tree = bpy.data.node_groups.new("FocusPullCompositor", "CompositorNodeTree")
+        scene.compositing_node_group = tree
+        tree.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    else:
+        scene.use_nodes = True
+        tree = scene.node_tree
     tree.nodes.clear()
 
     cam_data = bpy.data.cameras.new("FocusPullCamera")
     cam_data.lens = FOCAL_MM
+    cam_data.sensor_width = SENSOR_WIDTH_MM
     cam_data.dof.use_dof = True
     cam_obj = bpy.data.objects.new("FocusPullCamera", cam_data)
     scene.collection.objects.link(cam_obj)
@@ -530,13 +595,18 @@ def build_focuspull_compositor():
     defocus.blur_max = MAX_BLUR_PX
     defocus.f_stop = float(KEYFRAMES[0]["fstop"])
 
-    comp = tree.nodes.new("CompositorNodeComposite")
+    if is_blender_5:
+        comp = tree.nodes.new("NodeGroupOutput")
+        comp_input = comp.inputs[0]
+    else:
+        comp = tree.nodes.new("CompositorNodeComposite")
+        comp_input = comp.inputs["Image"]
     comp.location = (360, 60)
 
     tree.links.new(movie_node.outputs["Image"], defocus.inputs["Image"])
     z_out = exr_node.outputs.get("Z") or exr_node.outputs["Image"]
     tree.links.new(z_out, defocus.inputs["Z"])
-    tree.links.new(defocus.outputs["Image"], comp.inputs["Image"])
+    tree.links.new(defocus.outputs["Image"], comp_input)
     print("FocusPull Blender Compositor graph built successfully.")
 
 

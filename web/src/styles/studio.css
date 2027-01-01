@@ -295,6 +295,28 @@ details.engine-drawer[open] .engine-chevron {
   background: var(--accent-soft);
 }
 
+.kf-row.dirty .kf-dist {
+  color: var(--ochre-ink);
+}
+
+.kf-dirty-pill {
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ochre);
+  background: var(--ochre-soft);
+  color: var(--ochre-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kf-dirty-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
 .kf-frame {
   font-weight: 700;
   color: var(--ink);

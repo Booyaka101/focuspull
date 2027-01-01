@@ -37,6 +37,8 @@ class DepthCacheMeta:
     depth_min_m: float
     depth_max_m: float
     created_at: str
+    input_size: int | None = None
+    precision: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -95,6 +97,8 @@ class DepthCache:
         focallength_px: float,
         dtype: CacheDType = "float32",
         cfr_normalized: bool = False,
+        input_size: int | None = None,
+        precision: str | None = None,
     ) -> DepthCache:
         if dtype not in ("float32", "float16"):
             raise CacheError(f"Cache dtype must be 'float32' or 'float16', got '{dtype}'.")
@@ -122,6 +126,8 @@ class DepthCache:
             depth_min_m=0.05,
             depth_max_m=200.0,
             created_at=datetime.now(timezone.utc).isoformat(),
+            input_size=int(input_size) if input_size is not None else None,
+            precision=precision,
         )
         cache = cls(target, meta, mm)
         cache._write_meta()

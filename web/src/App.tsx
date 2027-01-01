@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
+  SENSOR_PRESETS,
   watchJob,
   type ApertureShape,
   type BackendSpec,
@@ -49,6 +50,7 @@ export const App: React.FC = () => {
   const [focusM, setFocusM] = useState(2.5);
   const [fstop, setFstop] = useState(2.0);
   const [aperture, setAperture] = useState<ApertureShape>("circular");
+  const [sensorWidthMm, setSensorWidthMm] = useState(36.0);
   const [colorSpace, setColorSpace] = useState<ColorSpace>("srgb");
   const [edgeRefine, setEdgeRefine] = useState(false);
   const [maxBlur, setMaxBlur] = useState(36);
@@ -57,7 +59,14 @@ export const App: React.FC = () => {
   const [split, setSplit] = useState(0.5);
   const [previewNonce, setPreviewNonce] = useState(0);
 
-  const [reticle, setReticle] = useState<{ xPct: number; yPct: number; px: number; py: number; depthM: number } | null>(null);
+  const [reticle, setReticle] = useState<{
+    xPct: number;
+    yPct: number;
+    px: number;
+    py: number;
+    depthM: number;
+    frame: number;
+  } | null>(null);
   const [tracking, setTracking] = useState(false);
   const [trackNotice, setTrackNotice] = useState<string | null>(null);
   const [activeJob, setActiveJob] = useState<JobStatus | null>(null);
@@ -248,6 +257,7 @@ export const App: React.FC = () => {
 
   const upsertKeyframe = useCallback(
     async (frame: number, nextFocusM: number, nextFstop: number, pickX?: number, pickY?: number) => {
+      const existing = keyframes.find((k) => k.frame === frame);
       const filtered = keyframes.filter((k) => k.frame !== frame);
       const nextList: FocusKeyframe[] = [
         ...filtered,
@@ -255,9 +265,9 @@ export const App: React.FC = () => {
           frame,
           focus_m: Number(nextFocusM.toFixed(3)),
           fstop: Number(nextFstop.toFixed(2)),
-          easing: "cubic" as const,
-          pick_x: pickX ?? null,
-          pick_y: pickY ?? null,
+          easing: existing?.easing ?? "cubic",
+          pick_x: pickX ?? existing?.pick_x ?? null,
+          pick_y: pickY ?? existing?.pick_y ?? null,
         },
       ].sort((a, b) => a.frame - b.frame);
       const res = await api.putKeyframes(nextList);
@@ -309,7 +319,7 @@ export const App: React.FC = () => {
     setErrorMsg(null);
     try {
       const probe = await api.probeFrame(currentFrame, px, py);
-      setReticle({ xPct: normX * 100, yPct: normY * 100, px, py, depthM: probe.depth_m });
+      setReticle({ xPct: normX * 100, yPct: normY * 100, px, py, depthM: probe.depth_m, frame: currentFrame });
       setTrackNotice(null);
       await upsertKeyframe(currentFrame, probe.depth_m, fstop, normX, normY);
     } catch (err) {
@@ -348,7 +358,7 @@ export const App: React.FC = () => {
     setTrackNotice(null);
     try {
       const res = await api.trackSubject({
-        frame: currentFrame,
+        frame: reticle.frame,
         x: reticle.px,
         y: reticle.py,
         fstop,
@@ -386,6 +396,7 @@ export const App: React.FC = () => {
       const { job } = await api.startExport({
         ...opts,
         aperture_shape: aperture,
+        sensor_width_mm: sensorWidthMm,
         max_blur_px: maxBlur,
         highlight_gain: highlightGain,
         color_space: colorSpace,
@@ -443,11 +454,25 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, [project, currentFrame, handleSeek, launchDepthJob]);
 
+  const activeKeyframe = useMemo(
+    () => keyframes.find((k) => k.frame === currentFrame) ?? null,
+    [keyframes, currentFrame],
+  );
+
+  const slidersDiverged = useMemo(() => {
+    if (!project?.depth_ready) return false;
+    const refFocus = activeKeyframe ? activeKeyframe.focus_m : curveFocus[currentFrame];
+    const refFstop = activeKeyframe ? activeKeyframe.fstop : curveFstop[currentFrame];
+    if (refFocus === undefined || refFstop === undefined) return false;
+    return Math.abs(focusM - refFocus) > 0.01 || Math.abs(fstop - refFstop) > 0.05;
+  }, [project?.depth_ready, activeKeyframe, curveFocus, curveFstop, currentFrame, focusM, fstop]);
+
   const previewSrc = project?.loaded
     ? api.previewUrl(currentFrame, {
         focus_m: focusM,
         fstop,
         aperture,
+        sensor_width_mm: sensorWidthMm,
         overlay,
         split,
         max_blur: maxBlur,
@@ -474,7 +499,7 @@ export const App: React.FC = () => {
           <span className="brand-name">FocusPull</span>
           <span className="brand-sep" aria-hidden="true">/</span>
           <span className="brand-sub">STUDIO</span>
-          <span className="brand-ver">v{project?.version ?? "1.1.0"}</span>
+          <span className="brand-ver">v{project?.version ?? "1.2.0"}</span>
         </div>
 
         <nav className="topbar-tabs" role="tablist" aria-label="Preview overlay mode">
@@ -743,7 +768,19 @@ export const App: React.FC = () => {
             <section className="rail-sec">
               <div className="sec-head">
                 <h2 className="sec-title">03 / OPTICS &amp; BOKEH</h2>
-                <span className="field-hint">Linear Light</span>
+                {slidersDiverged ? (
+                  <button
+                    type="button"
+                    className="kf-dirty-pill"
+                    data-testid="slider-dirty-indicator"
+                    title={`Slider values differ from F${currentFrame}; click to commit keyframe`}
+                    onClick={() => void upsertKeyframe(currentFrame, focusM, fstop)}
+                  >
+                    {activeKeyframe ? `Update F${currentFrame}` : `Unkeyed · +F${currentFrame}`}
+                  </button>
+                ) : (
+                  <span className="field-hint">Linear Light</span>
+                )}
               </div>
 
               <div className="field-stack">
@@ -848,6 +885,36 @@ export const App: React.FC = () => {
                 </div>
 
                 <div className="field">
+                  <label className="field-label" htmlFor="sensor-width-select">
+                    Camera sensor
+                  </label>
+                  <div className="select-wrap">
+                    <select
+                      id="sensor-width-select"
+                      data-testid="sensor-width-select"
+                      className="custom-select"
+                      value={String(sensorWidthMm)}
+                      onChange={(e) => setSensorWidthMm(Number(e.target.value))}
+                    >
+                      {SENSOR_PRESETS.map((preset) => (
+                        <option key={preset.id} value={String(preset.widthMm)}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                    <svg className="select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path
+                        d="M4.25 6.25L8 10l3.75-3.75"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </div>
+                </div>
+
+                <div className="field">
                   <label className="field-label" htmlFor="color-space-select">
                     Transfer curve (Log / ACES)
                   </label>
@@ -910,7 +977,7 @@ export const App: React.FC = () => {
                 {keyframes.map((kf) => (
                   <div
                     key={kf.frame}
-                    className={`kf-row${kf.frame === currentFrame ? " active" : ""}`}
+                    className={`kf-row${kf.frame === currentFrame ? " active" : ""}${kf.frame === currentFrame && slidersDiverged ? " dirty" : ""}`}
                     onClick={() => handleSeek(kf.frame)}
                   >
                     <span className="kf-frame">F{kf.frame}</span>
@@ -1084,6 +1151,7 @@ export const App: React.FC = () => {
                       className="focus-reticle"
                       data-testid="focus-reticle"
                       style={{ left: `${reticle.xPct}%`, top: `${reticle.yPct}%` }}
+                      title={`Probed on frame F${reticle.frame}`}
                     >
                       <span className="reticle-badge" data-testid="reticle-meter-badge">
                         {reticle.depthM.toFixed(2)} m
@@ -1241,6 +1309,7 @@ export const App: React.FC = () => {
             : ""
         }
         apertureShape={aperture}
+        sensorWidthMm={sensorWidthMm}
         maxBlurPx={maxBlur}
         highlightGain={highlightGain}
         colorSpace={colorSpace}

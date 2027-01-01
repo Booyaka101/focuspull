@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .backends import BACKEND_REGISTRY, DEFAULT_BACKEND_ID, ConsentError, check_backend_consent
 from .bokeh import (
+    DEFAULT_SENSOR_WIDTH_MM,
     VALID_APERTURE_SHAPES,
     ApertureShape,
     BokehParams,
@@ -29,7 +30,7 @@ from .bokeh import (
     render_split_wipe,
 )
 from .cache import CacheDType, CacheError, DepthCache, default_cache_dir
-from .color import VALID_COLOR_SPACES, ColorSpace
+from .color import VALID_COLOR_SPACES, ColorSpace, default_highlight_threshold
 from .exporter import (
     ExportError,
     VideoFormat,
@@ -97,9 +98,10 @@ class ExportRequest(BaseModel):
     export_resolve: bool = True
     export_blender: bool = False
     aperture_shape: ApertureShape = "circular"
+    sensor_width_mm: float = Field(default=DEFAULT_SENSOR_WIDTH_MM, gt=0.0, le=100.0)
     max_blur_px: float = Field(default=36.0, ge=2.0, le=96.0)
     highlight_gain: float = Field(default=1.6, ge=1.0, le=4.0)
-    highlight_threshold: float = Field(default=0.85, ge=0.2, le=1.0)
+    highlight_threshold: float | None = Field(default=None, ge=0.2, le=4.0)
     color_space: ColorSpace = "srgb"
     edge_refine: bool = False
     edge_refine_radius: int = Field(default=8, ge=1, le=32)
@@ -414,10 +416,12 @@ def create_app(
         focus_m: float | None = Query(default=None, ge=0.05, le=200.0),
         fstop: float | None = Query(default=None, ge=1.2, le=16.0),
         aperture: ApertureShape = Query(default="circular"),
+        sensor_width_mm: float = Query(default=DEFAULT_SENSOR_WIDTH_MM, gt=0.0, le=100.0),
         overlay: OverlayMode = Query(default="bokeh"),
         split: float = Query(default=0.5, ge=0.0, le=1.0),
         max_blur: float = Query(default=36.0, ge=2.0, le=96.0),
         highlight_gain: float = Query(default=1.6, ge=1.0, le=4.0),
+        highlight_threshold: float | None = Query(default=None, ge=0.2, le=4.0),
         color_space: ColorSpace = Query(default="srgb"),
         edge_refine: bool = Query(default=False),
         edge_refine_radius: int = Query(default=8, ge=1, le=32),
@@ -475,15 +479,23 @@ def create_app(
                         focus_m=use_focus,
                         fstop=use_fstop,
                         focal_length_px=f_work,
+                        sensor_width_mm=sensor_width_mm,
                     )
                 else:
+                    use_threshold = (
+                        default_highlight_threshold(color_space)
+                        if highlight_threshold is None
+                        else highlight_threshold
+                    )
                     params = BokehParams(
                         focus_m=use_focus,
                         fstop=use_fstop,
                         focal_length_px=f_work,
+                        sensor_width_mm=sensor_width_mm,
                         aperture_shape=aperture,
                         max_blur_px=blur_work,
                         highlight_gain=highlight_gain,
+                        highlight_threshold=use_threshold,
                         color_space=color_space,
                         edge_refine=edge_refine,
                         edge_refine_radius=edge_refine_radius,
@@ -592,15 +604,21 @@ def create_app(
                     if req.render_video:
                         ext = ".mov" if req.video_format == "prores_422_hq" else ".mp4"
                         vid_out = out_root / f"{stem}_focuspull{ext}"
+                        use_threshold = (
+                            default_highlight_threshold(req.color_space)
+                            if req.highlight_threshold is None
+                            else req.highlight_threshold
+                        )
                         res = render_bokeh_video(
                             cache,
                             track,
                             vid_out,
                             video_format=req.video_format,
                             aperture_shape=req.aperture_shape,
+                            sensor_width_mm=req.sensor_width_mm,
                             max_blur_px=req.max_blur_px,
                             highlight_gain=req.highlight_gain,
-                            highlight_threshold=req.highlight_threshold,
+                            highlight_threshold=use_threshold,
                             color_space=req.color_space,
                             edge_refine=req.edge_refine,
                             edge_refine_radius=req.edge_refine_radius,
@@ -641,6 +659,7 @@ def create_app(
                             track=track,
                             focal_length_px=cache.meta.focallength_px,
                             width=cache.meta.width,
+                            sensor_width_mm=req.sensor_width_mm,
                             max_blur_px=req.max_blur_px,
                         )
                         artifacts["resolve_setting"] = str(setting_path)
@@ -654,6 +673,7 @@ def create_app(
                             track=track,
                             focal_length_px=cache.meta.focallength_px,
                             width=cache.meta.width,
+                            sensor_width_mm=req.sensor_width_mm,
                             aperture_shape=req.aperture_shape,
                             max_blur_px=req.max_blur_px,
                         )
