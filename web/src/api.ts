@@ -4,6 +4,14 @@ export type OverlayMode = "bokeh" | "original" | "depth" | "peaking" | "split";
 export type VideoFormat = "mp4_h264" | "mp4_hevc" | "prores_422_hq";
 export type EasingMode = "cubic" | "linear" | "hold";
 
+export const SENSOR_PRESETS = [
+  { id: "full_frame", label: "Full Frame (36 mm)", widthMm: 36.0 },
+  { id: "super35", label: "Super35 (24.89 mm)", widthMm: 24.89 },
+  { id: "apsc", label: "APS-C (23.5 mm)", widthMm: 23.5 },
+  { id: "mft", label: "MFT (17.3 mm)", widthMm: 17.3 },
+  { id: "phone", label: "Smartphone (6.4 mm)", widthMm: 6.4 },
+] as const;
+
 export interface BackendSpec {
   id: string;
   label: string;
@@ -227,8 +235,10 @@ export const api = {
     export_resolve: boolean;
     export_blender: boolean;
     aperture_shape: ApertureShape;
+    sensor_width_mm: number;
     max_blur_px: number;
     highlight_gain: number;
+    highlight_threshold?: number | null;
     color_space: ColorSpace;
     edge_refine: boolean;
   }) =>
@@ -243,10 +253,12 @@ export const api = {
       focus_m: number;
       fstop: number;
       aperture: ApertureShape;
+      sensor_width_mm: number;
       overlay: OverlayMode;
       split: number;
       max_blur: number;
       highlight_gain: number;
+      highlight_threshold?: number;
       color_space: ColorSpace;
       edge_refine: boolean;
       nonce?: number;
@@ -256,6 +268,7 @@ export const api = {
       focus_m: opts.focus_m.toFixed(3),
       fstop: opts.fstop.toFixed(2),
       aperture: opts.aperture,
+      sensor_width_mm: opts.sensor_width_mm.toFixed(2),
       overlay: opts.overlay,
       split: opts.split.toFixed(2),
       max_blur: opts.max_blur.toFixed(1),
@@ -263,6 +276,9 @@ export const api = {
       color_space: opts.color_space,
       edge_refine: String(opts.edge_refine),
     });
+    if (opts.highlight_threshold !== undefined) {
+      q.set("highlight_threshold", opts.highlight_threshold.toFixed(2));
+    }
     if (opts.nonce !== undefined) {
       q.set("_v", String(opts.nonce));
     }

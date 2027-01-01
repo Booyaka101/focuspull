@@ -22,7 +22,7 @@ from .backends import (
     create_backend,
     estimate_default_focal_px,
 )
-from .cache import CacheDType, DepthCache, default_cache_dir
+from .cache import CacheDType, DepthCache, default_cache_dir, hash_video_header
 from .video import iter_video_frames, normalize_to_cfr, probe_video
 
 
@@ -52,14 +52,24 @@ def run_depth_pipeline(
 
     src = Path(video_path).resolve()
     info = probe_video(src)
+    source_sha256 = hash_video_header(src)
     target_dir = Path(cache_dir).resolve() if cache_dir else default_cache_dir(src, backend_id)
 
     if not force and (target_dir / DepthCache.META_NAME).exists() and (target_dir / DepthCache.DATA_NAME).exists():
         existing = DepthCache.open(target_dir, mode="r")
+        focal_matches = (
+            focal_length_px is None
+            or abs(existing.meta.focallength_px - float(focal_length_px)) <= 1e-2
+        )
         if (
-            existing.meta.backend == backend_id
+            existing.meta.source_sha256 == source_sha256
+            and existing.meta.backend == backend_id
             and existing.meta.width == info.width
             and existing.meta.height == info.height
+            and existing.meta.dtype == dtype
+            and existing.meta.input_size == input_size
+            and existing.meta.precision == precision
+            and focal_matches
         ):
             if progress_cb:
                 progress_cb(existing.meta.num_frames, existing.meta.num_frames, "Loaded existing depth cache")
@@ -89,6 +99,8 @@ def run_depth_pipeline(
         focallength_px=est_focal,
         dtype=dtype,
         cfr_normalized=cfr_normalized,
+        input_size=input_size,
+        precision=precision,
     )
 
     try:

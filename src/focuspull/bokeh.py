@@ -17,6 +17,38 @@ from .refine import guided_depth_refine_tensor
 
 ApertureShape = Literal["circular", "6-blade", "8-blade", "anamorphic"]
 VALID_APERTURE_SHAPES: tuple[ApertureShape, ...] = ("circular", "6-blade", "8-blade", "anamorphic")
+DEFAULT_SENSOR_WIDTH_MM = 36.0
+SENSOR_PRESETS: dict[str, float] = {
+    "full_frame": 36.0,
+    "super35": 24.89,
+    "apsc": 23.5,
+    "mft": 17.3,
+    "phone": 6.4,
+}
+
+
+def resolve_sensor_width_mm(value: str | float | None) -> float:
+    """Resolve a named sensor preset or positive millimeter width in (0, 100]."""
+    if value is None:
+        return DEFAULT_SENSOR_WIDTH_MM
+    if isinstance(value, str):
+        key = value.strip().lower().replace("-", "_").replace(" ", "_")
+        if not key:
+            return DEFAULT_SENSOR_WIDTH_MM
+        if key in SENSOR_PRESETS:
+            return SENSOR_PRESETS[key]
+        try:
+            width = float(key)
+        except ValueError as exc:
+            valid = ", ".join(SENSOR_PRESETS)
+            raise ValueError(
+                f"Invalid sensor width '{value}'. Pass a preset ({valid}) or positive mm value."
+            ) from exc
+    else:
+        width = float(value)
+    if not math.isfinite(width) or width <= 0.0 or width > 100.0:
+        raise ValueError(f"sensor_width_mm must be finite and in (0, 100], got {width}.")
+    return width
 
 
 @dataclass(frozen=True)
@@ -311,6 +343,7 @@ def render_focus_peaking(
     focus_m: float,
     fstop: float,
     focal_length_px: float,
+    sensor_width_mm: float = DEFAULT_SENSOR_WIDTH_MM,
 ) -> np.ndarray:
     """Highlight crisp in-focus edges (|CoC| < 1.5 px) in Signal Terracotta."""
     h, w = rgb_u8.shape[:2]
@@ -320,6 +353,7 @@ def render_focus_peaking(
         fstop=fstop,
         focal_length_px=focal_length_px,
         image_width=w,
+        sensor_width_mm=sensor_width_mm,
         signed=False,
     )
     in_focus = coc <= 1.5

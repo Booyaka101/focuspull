@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 from pathlib import Path
+import time
 
 import av
 import cv2
+from fastapi.testclient import TestClient
 import numpy as np
+from pydantic import ValidationError
 import pytest
 import torch
+from typer.testing import CliRunner
 
-from focuspull.bokeh import BokehParams, BokehRenderer
+from focuspull.bokeh import BokehParams, BokehRenderer, SENSOR_PRESETS, resolve_sensor_width_mm
 from focuspull.cache import DepthCache
-from focuspull.color import VALID_COLOR_SPACES, from_linear, to_linear
+from focuspull.cli import app as cli_app
+from focuspull.color import VALID_COLOR_SPACES, default_highlight_threshold, from_linear, to_linear
+from focuspull.exporter import RenderResult
 from focuspull.refine import refine_depth_map
+from focuspull.server import ExportRequest, create_app
 from focuspull.tracker import track_subject_focus
 
 
@@ -150,3 +157,141 @@ def test_bidirectional_point_tracker_follows_moving_subject(tmp_path: Path):
     assert res.points[0].depth_m == pytest.approx(1.5, abs=0.25)
     assert res.points[-1].depth_m == pytest.approx(4.5, abs=0.25)
     assert len(res.keyframes) >= 2
+
+
+def test_default_highlight_threshold_and_sensor_presets():
+    assert default_highlight_threshold("srgb") == pytest.approx(0.85)
+    assert default_highlight_threshold("rec709") == pytest.approx(0.85)
+    for cs in ("slog3", "vlog", "apple_log", "acescct"):
+        assert default_highlight_threshold(cs) == pytest.approx(0.95)
+
+    for name, width_mm in SENSOR_PRESETS.items():
+        assert resolve_sensor_width_mm(name) == pytest.approx(width_mm)
+    assert resolve_sensor_width_mm("24.89") == pytest.approx(24.89)
+    assert resolve_sensor_width_mm(17.3) == pytest.approx(17.3)
+    assert resolve_sensor_width_mm(None) == pytest.approx(36.0)
+    with pytest.raises(ValueError):
+        resolve_sensor_width_mm("medium_nope")
+    with pytest.raises(ValueError):
+        resolve_sensor_width_mm(0.0)
+
+
+def test_server_highlight_threshold_and_sensor_width_wiring(tmp_path: Path, monkeypatch):
+    req_default = ExportRequest(color_space="slog3")
+    assert req_default.highlight_threshold is None
+    assert req_default.sensor_width_mm == pytest.approx(36.0)
+    assert ExportRequest(highlight_threshold=2.5, sensor_width_mm=24.89).highlight_threshold == pytest.approx(2.5)
+    with pytest.raises(ValidationError):
+        ExportRequest(highlight_threshold=4.5)
+
+    vid_path = tmp_path / "mini.mp4"
+    cache_dir = tmp_path / "cache"
+    with av.open(str(vid_path), mode="w") as container:
+        stream = container.add_stream("libx264", rate=24)
+        stream.width = 64
+        stream.height = 48
+        stream.pix_fmt = "yuv420p"
+        for i in range(4):
+            frame = av.VideoFrame.from_ndarray(np.full((48, 64, 3), 100 + i * 10, dtype=np.uint8), format="rgb24")
+            for pkt in stream.encode(frame):
+                container.mux(pkt)
+        for pkt in stream.encode():
+            container.mux(pkt)
+
+    with DepthCache.create(
+        cache_dir,
+        backend="vda-metric-small",
+        source_path=vid_path,
+        working_video_path=vid_path,
+        width=64,
+        height=48,
+        fps=24.0,
+        num_frames=4,
+        focallength_px=500.0,
+        input_size=518,
+        precision="bf16",
+    ) as cache:
+        for i in range(4):
+            cache.write_frame(i, np.full((48, 64), 2.5, dtype=np.float32))
+        cache.finalize()
+
+    captured: dict = {}
+
+    def _fake_render_frame(self, rgb, depth, params):
+        captured["preview_params"] = params
+        return rgb
+
+    def _fake_peaking(rgb, depth, **kwargs):
+        captured["peaking_kwargs"] = kwargs
+        return rgb
+
+    def _fake_render_video(cache, track, out_path, **kwargs):
+        captured["export_video_kwargs"] = kwargs
+        return RenderResult(str(out_path), "libx264", 4, 64, 48, 24.0)
+
+    def _fake_resolve(out_path, **kwargs):
+        captured["resolve_kwargs"] = kwargs
+        return Path(out_path)
+
+    def _fake_blender(out_path, **kwargs):
+        captured["blender_kwargs"] = kwargs
+        return Path(out_path)
+
+    monkeypatch.setattr(BokehRenderer, "render_frame", _fake_render_frame)
+    monkeypatch.setattr("focuspull.server.render_focus_peaking", _fake_peaking)
+    monkeypatch.setattr("focuspull.server.render_bokeh_video", _fake_render_video)
+    monkeypatch.setattr("focuspull.server.export_resolve_setting", _fake_resolve)
+    monkeypatch.setattr("focuspull.server.export_blender_script", _fake_blender)
+
+    app = create_app(initial_video=vid_path, initial_cache_dir=cache_dir, upload_dir=tmp_path / "uploads")
+    with TestClient(app) as client:
+        r1 = client.get("/api/frame/0/preview?color_space=slog3&sensor_width_mm=24.89")
+        assert r1.status_code == 200
+        assert captured["preview_params"].highlight_threshold == pytest.approx(0.95)
+        assert captured["preview_params"].sensor_width_mm == pytest.approx(24.89)
+
+        r2 = client.get("/api/frame/0/preview?color_space=acescct&highlight_threshold=2.75")
+        assert r2.status_code == 200
+        assert captured["preview_params"].highlight_threshold == pytest.approx(2.75)
+
+        r3 = client.get("/api/frame/0/preview?overlay=peaking&sensor_width_mm=17.3")
+        assert r3.status_code == 200
+        assert captured["peaking_kwargs"]["sensor_width_mm"] == pytest.approx(17.3)
+
+        exp = client.post(
+            "/api/export",
+            json={
+                "output_dir": str(tmp_path / "out"),
+                "render_video": True,
+                "export_exr": True,
+                "export_resolve": True,
+                "export_blender": True,
+                "color_space": "slog3",
+                "sensor_width_mm": 24.89,
+            },
+        )
+        assert exp.status_code == 200
+        job_id = exp.json()["job"]["id"]
+        for _ in range(50):
+            status = client.get(f"/api/jobs/{job_id}").json()
+            if status["status"] in ("done", "error"):
+                break
+            time.sleep(0.05)
+        assert status["status"] == "done", status
+        assert captured["export_video_kwargs"]["highlight_threshold"] == pytest.approx(0.95)
+        assert captured["export_video_kwargs"]["sensor_width_mm"] == pytest.approx(24.89)
+        assert captured["resolve_kwargs"]["sensor_width_mm"] == pytest.approx(24.89)
+        assert captured["blender_kwargs"]["sensor_width_mm"] == pytest.approx(24.89)
+
+
+def test_cli_render_invalid_sensor_and_threshold_fail_cleanly(tmp_path: Path):
+    dummy = tmp_path / "dummy.mp4"
+    dummy.write_bytes(b"00")
+    runner = CliRunner()
+    res_sensor = runner.invoke(cli_app, ["render", str(dummy), "--sensor-width", "invalid"])
+    assert res_sensor.exit_code != 0
+    assert "Invalid sensor width" in res_sensor.output
+
+    res_thresh = runner.invoke(cli_app, ["render", str(dummy), "--highlight-threshold", "9.0"])
+    assert res_thresh.exit_code != 0
+    assert "Invalid --highlight-threshold" in res_thresh.output

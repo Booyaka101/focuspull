@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import json
+
+import av
 import numpy as np
 import pytest
 
 from focuspull.backends import (
     ChunkStitcher,
     ConsentError,
+    DepthFrame,
     check_backend_consent,
 )
 from focuspull.cache import CacheError, DepthCache
+from focuspull.pipeline import run_depth_pipeline
 
 
 def test_chunk_stitcher_overlap_continuity_under_1_percent_drift():
@@ -97,3 +102,133 @@ def test_consent_gate_enforcement():
             check_backend_consent(dp2_id)
         assert "--accept-apple-amlr" in str(exc_amlr.value)
         assert check_backend_consent(dp2_id, accept_apple_amlr=True).id == dp2_id
+
+
+def _write_tiny_clip(path, color: int, *, width: int = 64, height: int = 48, frames: int = 3) -> None:
+    with av.open(str(path), mode="w") as container:
+        stream = container.add_stream("libx264", rate=24)
+        stream.width = width
+        stream.height = height
+        stream.pix_fmt = "yuv420p"
+        for i in range(frames):
+            rgb = np.full((height, width, 3), (color + i * 7) % 255, dtype=np.uint8)
+            frame = av.VideoFrame.from_ndarray(rgb, format="rgb24")
+            for pkt in stream.encode(frame):
+                container.mux(pkt)
+        for pkt in stream.encode():
+            container.mux(pkt)
+
+
+def test_depth_cache_legacy_meta_json_compatibility(tmp_path):
+    dummy_vid = tmp_path / "legacy.mp4"
+    dummy_vid.write_bytes(b"legacy-clip-data" * 16)
+    cdir = tmp_path / "legacy_cache"
+    cache = DepthCache.create(
+        cdir,
+        backend="vda-metric-small",
+        source_path=dummy_vid,
+        working_video_path=dummy_vid,
+        width=16,
+        height=12,
+        fps=24.0,
+        num_frames=2,
+        focallength_px=500.0,
+    )
+    cache.write_frame(0, np.full((12, 16), 2.0, dtype=np.float32))
+    cache.write_frame(1, np.full((12, 16), 3.0, dtype=np.float32))
+    cache.finalize()
+    cache.close()
+
+    meta_path = cdir / DepthCache.META_NAME
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta.pop("input_size", None)
+    meta.pop("precision", None)
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    with DepthCache.open(cdir, mode="r") as opened:
+        assert opened.meta.input_size is None
+        assert opened.meta.precision is None
+        assert float(opened.get_frame(0)[0, 0]) == pytest.approx(2.0)
+
+
+def test_pipeline_cache_invalidation_matrix(tmp_path, monkeypatch):
+    clip_a = tmp_path / "clip_a.mp4"
+    clip_b = tmp_path / "clip_b.mp4"
+    _write_tiny_clip(clip_a, color=30)
+    _write_tiny_clip(clip_b, color=180)
+    cache_dir = tmp_path / "shared_cache"
+    calls = {"n": 0}
+
+    class FakeBackend:
+        def __init__(self, focal_px: float):
+            self._focal = focal_px
+
+        def infer_frames(self, frames, *, width, height, fps, total_frames, progress_cb=None):
+            for idx, _frame in enumerate(frames):
+                yield DepthFrame(
+                    index=idx,
+                    depth_m=np.full((height, width), 2.5 + calls["n"], dtype=np.float32),
+                    focallength_px=self._focal,
+                )
+
+    def _fake_create_backend(backend_id, **kwargs):
+        calls["n"] += 1
+        focal = kwargs.get("focal_length_px") or 640.0
+        return FakeBackend(float(focal))
+
+    monkeypatch.setattr("focuspull.pipeline.create_backend", _fake_create_backend)
+
+    with run_depth_pipeline(clip_a, cache_dir=cache_dir, input_size=518, precision="bf16", dtype="float32") as c:
+        assert calls["n"] == 1
+        assert c.meta.input_size == 518
+        assert c.meta.precision == "bf16"
+
+    # Exact match reuses cache.
+    with run_depth_pipeline(clip_a, cache_dir=cache_dir, input_size=518, precision="bf16", dtype="float32"):
+        assert calls["n"] == 1
+
+    # Different clip with equal resolution invalidates via source_sha256.
+    with run_depth_pipeline(clip_b, cache_dir=cache_dir, input_size=518, precision="bf16", dtype="float32"):
+        assert calls["n"] == 2
+
+    # Different input_size, precision, dtype, and explicit focallength_px each invalidate.
+    with run_depth_pipeline(clip_b, cache_dir=cache_dir, input_size=392, precision="bf16", dtype="float32"):
+        assert calls["n"] == 3
+    with run_depth_pipeline(clip_b, cache_dir=cache_dir, input_size=392, precision="fp16", dtype="float32"):
+        assert calls["n"] == 4
+    with run_depth_pipeline(clip_b, cache_dir=cache_dir, input_size=392, precision="fp16", dtype="float16"):
+        assert calls["n"] == 5
+    with run_depth_pipeline(
+        clip_b,
+        cache_dir=cache_dir,
+        input_size=392,
+        precision="fp16",
+        dtype="float16",
+        focal_length_px=1500.0,
+    ):
+        assert calls["n"] == 6
+    with run_depth_pipeline(
+        clip_b,
+        cache_dir=cache_dir,
+        input_size=392,
+        precision="fp16",
+        dtype="float16",
+        focal_length_px=1500.0,
+    ):
+        assert calls["n"] == 6
+
+    # Legacy meta.json lacking input_size/precision must invalidate rather than silently reuse.
+    meta_path = cache_dir / DepthCache.META_NAME
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta.pop("input_size", None)
+    meta.pop("precision", None)
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    with run_depth_pipeline(
+        clip_b,
+        cache_dir=cache_dir,
+        input_size=392,
+        precision="fp16",
+        dtype="float16",
+        focal_length_px=1500.0,
+    ):
+        assert calls["n"] == 7
