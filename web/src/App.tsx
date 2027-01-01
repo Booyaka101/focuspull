@@ -499,7 +499,7 @@ export const App: React.FC = () => {
           <span className="brand-name">FocusPull</span>
           <span className="brand-sep" aria-hidden="true">/</span>
           <span className="brand-sub">STUDIO</span>
-          <span className="brand-ver">v{project?.version ?? "1.1.0"}</span>
+          <span className="brand-ver">v{project?.version ?? "1.2.0"}</span>
         </div>
 
         <nav className="topbar-tabs" role="tablist" aria-label="Preview overlay mode">

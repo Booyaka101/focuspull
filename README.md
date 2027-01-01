@@ -12,7 +12,7 @@ Built for editors, colorists, and VFX artists who want shallow depth of field an
 
 - **Temporal flicker on video depth**: single-frame depth models shimmer across frames; FocusPull runs overlapping temporal windows (`Metric-Video-Depth-Anything` or opt-in `Apple Depth Pro 2`) with median-aligned overlap cross-fading so focus planes hold steady.
 - **Commercial vs. non-commercial licensing**: ships with Apache-2.0 `depth-anything/Metric-Video-Depth-Anything-Small` as the zero-prompt default. Non-commercial checkpoints (`CC-BY-NC-4.0` Large and Apple's `apple-amlr` Depth Pro 2) are strictly opt-in behind explicit CLI flags and Studio UI consent modals; no weights are bundled or redistributed.
-- **Real optical bokeh, Log/ACES pipelines & VFX handoff**: renders thin-lens Circle-of-Confusion (CoC) bokeh in scene-referred linear light across `sRGB`, `Rec.709`, `Sony S-Log3`, `Panasonic V-Log`, `Apple Log`, and `ACEScct` transfer curves on CUDA with occlusion-ordered layers, RGB-guided depth-edge refinement, selectable aperture blades (`circular`, `6-blade`, `8-blade`, `anamorphic`), specular highlight bloom, bidirectional optical-flow subject auto-tracking, 32-bit float OpenEXR `Z` sequences, 16-bit depth mattes, DaVinci Resolve Free Fusion `.setting` VariBlur macros, and Blender 4.x Compositor scripts.
+- **Real optical bokeh, Log/ACES pipelines & VFX handoff**: renders thin-lens Circle-of-Confusion (CoC) bokeh in scene-referred linear light across `sRGB`, `Rec.709`, `Sony S-Log3`, `Panasonic V-Log`, `Apple Log`, and `ACEScct` transfer curves on CUDA with occlusion-ordered layers, RGB-guided depth-edge refinement, selectable camera sensor presets (`full_frame`, `super35`, `apsc`, `mft`, `phone`, or custom mm), selectable aperture blades (`circular`, `6-blade`, `8-blade`, `anamorphic`), log-aware specular highlight bloom, bidirectional optical-flow subject auto-tracking, 32-bit float OpenEXR `Z` sequences, 16-bit depth mattes, DaVinci Resolve Free Fusion `.setting` VariBlur macros, and Blender 4.x / 5.0+ Compositor scripts.
 
 ## Requirements
 
@@ -110,6 +110,7 @@ Render a smooth cubic rack-focus pull (`1.45 m` at frame 0 to `11.80 m` at frame
 focuspull render examples\street_walk_demo.mp4 `
   --keyframes "0:1.45:1.4,36:11.80:1.4" `
   --aperture circular `
+  --sensor-width super35 `
   --color-space srgb `
   --edge-refine `
   --output street_walk_focuspull.mp4 `
@@ -133,6 +134,8 @@ focuspull render examples\street_walk_demo.mp4 `
 - **Local checkpoint override (air-gapped machines)**: set `FOCUSPULL_CHECKPOINT_DIR` to a folder containing `metric_video_depth_anything_vits.pth` (or `vitl.pth`) to skip Hugging Face downloads completely.
 - **VFR smartphone clips**: `probe_video` detects variable frame rate streams via frame-rate divergence and packet PTS jitter; by default `focuspull depth` normalizes VFR inputs to CFR before indexing so OpenEXR sequences stay frame-locked (`--no-normalize-vfr` disables this).
 - **OpenEXR Z-depth layout**: single-part scanline ZIP-compressed float32 `.exr` (`frame_0001.exr`..`frame_NNNN.exr`), `Z` channel in linear meters clamped to `[0.05, 200.0]`, with header attributes `focuspull.focalLengthPx`, `focuspull.backend`, and `focuspull.frameIndex`.
+- **Camera sensor presets**: `--sensor-width` accepts `full_frame` (36.0 mm), `super35` (24.89 mm), `apsc` (23.5 mm), `mft` (17.3 mm), `phone` (6.4 mm), or any custom millimeter value in `(0, 100]`, threaded through bokeh rendering, Resolve `.setting`, and Blender camera setup.
+- **Highlight bloom threshold**: `--highlight-threshold` defaults automatically from `--color-space` (`0.95` for Log/ACES, `0.85` for sRGB/Rec.709) and accepts scene-referred values in `[0.2, 4.0]`.
 - **Video formats**: `--format mp4_h264` (NVENC/x264), `--format mp4_hevc` (NVENC/x265), `--format prores_422_hq` (10-bit 4:2:2 `.mov`).
 
 ## Limitations
@@ -147,11 +150,11 @@ focuspull render examples\street_walk_demo.mp4 `
 pytest -v
 ```
 
-Tests cover thin-lens CoC monotonicity and sky/NaN clamping, aperture PSF kernels, overlapping temporal window stitching (`<1%` median drift), `float32`/`float16` memmap cache round-trips, consent-gate enforcement, cubic keyframe easing, bit-exact float32 OpenEXR round-trips, VFR detection and CFR normalization, all 6 Log/ACES transfer curves, RGB-guided depth silhouette refinement, bidirectional optical-flow point tracking, plus an end-to-end RTX 4090 inference + NVENC render + Playwright Studio UI test (click-to-focus, timeline drag/zoom, auto-track, and consent modal).
+Tests cover thin-lens CoC monotonicity and sky/NaN clamping, aperture PSF kernels, overlapping temporal window stitching (`<1%` median drift), `float32`/`float16` memmap cache round-trips and full cache invalidation checks, consent-gate enforcement, cubic keyframe easing, bit-exact float32 OpenEXR round-trips, VFR detection and CFR normalization, non-zero `start_time` video seeking, fake `bpy` 4.x/5.0+ execution of exported Blender scripts, Resolve step-hold / `NumberIn5` macros, all 6 Log/ACES transfer curves, RGB-guided depth silhouette refinement, bidirectional optical-flow point tracking, plus an end-to-end RTX 4090 inference + NVENC render + Playwright Studio UI test (click-to-focus, timeline drag/zoom, sensor presets, easing preservation, auto-track reticle frame, and consent modal).
 
 ## First Distribution Step
 
-Publish v1.1.0 as a GitHub Release on `Booyaka101/focuspull` with the built wheel, the RTX 4090 1080p/4K benchmark table, and a 15-second before/after rack-focus comparison clip, then share it in `r/davinciresolve` and `r/LocalLLaMA` / `r/VFX`.
+Publish v1.2.0 as a GitHub Release on `Booyaka101/focuspull` with the built wheel, the RTX 4090 1080p/4K benchmark table, and a 15-second before/after rack-focus comparison clip, then share it in `r/davinciresolve` and `r/LocalLLaMA` / `r/VFX`.
 
 ## License
 

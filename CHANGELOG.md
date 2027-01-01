@@ -2,6 +2,22 @@
 
 All notable changes to FocusPull are documented in this file.
 
+## [1.2.0] - 2027-01-01
+
+### Added
+- **Camera sensor-width presets**: selectable `full_frame` (36.0 mm), `super35` (24.89 mm), `apsc` (23.5 mm), `mft` (17.3 mm), and `phone` (6.4 mm) presets plus custom numeric millimeter values via `--sensor-width`, FastAPI requests, Studio UI (`Camera sensor` selector), peaking overlay, bokeh render, DaVinci Resolve `.setting`, and Blender Compositor script (`cam_data.sensor_width`).
+- **Slider divergence indicator in Studio UI**: surfaces a clickable `Update F<n>` / `Unkeyed · +F<n>` pill in `03 / OPTICS & BOKEH` when focus or aperture sliders differ from the active keyframe or spline curve.
+- **Blender 5.0+ Compositor export**: `export_blender_script` now emits version-aware Python targeting both Blender 5.0+ (`scene.compositing_node_group`, `CompositorNodeTree`, `tree.interface.new_socket`, `NodeGroupOutput`) and Blender 4.x (`scene.use_nodes`, `scene.node_tree`, `CompositorNodeComposite`) with dynamic `focuspull.__version__` headers.
+
+### Fixed
+- **Blender script Python serialization**: replaced `json.dumps` with `pprint.pformat` for `KEYFRAMES` so `None` fields no longer emit `null` and crash with `NameError` when run in Blender.
+- **DaVinci Resolve `.setting` macro**: emitted Fusion `BezierSpline` step-hold flags (`StepOut = true` on `hold` keyframes, `StepIn = true` on the next keyframe) instead of `Linear = false`, and bound `NumberIn5` to `FocusPull_VariBlur.BlurSize` so `RedExpression` scales dynamically with BlurSize.
+- **Log-aware highlight bloom threshold**: wired `color.default_highlight_threshold(color_space)` (`0.95` for Log/ACES, `0.85` otherwise) when omitted, raised `ExportRequest.highlight_threshold` cap to `4.0`, and added `--highlight-threshold` plus `preview_frame` forwarding.
+- **Depth cache reuse validation**: added optional `input_size` and `precision` fields to `DepthCacheMeta` (compatible with legacy `meta.json`) and required `source_sha256`, `backend`, `width`, `height`, `dtype`, `input_size`, `precision`, and explicit `focallength_px` to match before reusing a cached depth volume.
+- **Non-zero PTS seek drift**: offset both `target_pts` and `est_idx` by `stream.start_time or 0` in `video.py:read_frame_at`.
+- **NVENC-to-software fallback**: rewrote `-c:v`, `-preset`, and `-cq` flag-value pairs without corrupting matching substrings in input or output paths.
+- **Studio Auto-Track & keyframe easing**: stored `frame` on the clicked `reticle` so Auto-Track seeds from the clicked frame after scrubbing away, and preserved existing keyframe `easing` (plus `pick_x`/`pick_y`) in `upsertKeyframe`.
+
 ## [1.1.0] - 2026-12-25
 
 ### Added
