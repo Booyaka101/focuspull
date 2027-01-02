@@ -2,6 +2,20 @@
 
 All notable changes to FocusPull are documented in this file.
 
+## [1.3.0] - 2027-01-02
+
+### Changed
+- **Booyaka v3 design system (`tokens.css`, `studio.css`, `Modals.tsx`, `App.tsx`)**: upgraded the Studio UI from Warm Stone / Matte Carbon (v2) to Pure Paper Light / Crisp Obsidian Dark (v3) with Signal Terracotta accent, translucent semantic tints, subtle elevation shadows (`--shadow-sm`, `--shadow-md`), refined radii, tinted easing pills, grouped export deliverable switches with live selected count, sentence-case headings, and flat neutral disabled states.
+- **Pre-paint theme & embed sync (`index.html`, `App.tsx`)**: added an inline boot script setting `data-theme` from `localStorage["booyaka:theme"]` or `prefers-color-scheme` plus `?embed=1`, live system scheme change tracking when unset, and same-origin `booyaka:theme` `postMessage` sync.
+
+### Added
+- **Upgraded SVG focus timeline (`Timeline.tsx`)**: measures container dimensions with `ResizeObserver`, renders an accent area gradient, frame tick gridlines with min/max depth labels, a playhead triangle marker, and easing-specific keyframe shapes (`circle` cubic, `rect` linear, `diamond` hold).
+- **Overlay mode shortcuts & split-wipe tags (`App.tsx`)**: added `1` to `5` keyboard shortcuts to switch overlay modes (documented in the shortcuts popover) and corner `Source` / `Bokeh` tags in split wipe view.
+
+### Fixed
+- Hid timeline frame tick labels within `56px` of the right edge to prevent overlap with the min-depth label.
+- Added `onPointerCancel` handling on the timeline scrubber so cancelled drags clear the drag HUD.
+
 ## [1.2.0] - 2027-01-01
 
 ### Added

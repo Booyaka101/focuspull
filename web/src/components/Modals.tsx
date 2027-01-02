@@ -3,7 +3,7 @@ import type { ApertureShape, BackendSpec, ColorSpace, VideoFormat } from "../api
 
 const CloseIcon: React.FC = () => (
   <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-    <path d="M2.25 2.25L9.75 9.75M9.75 2.25L2.25 9.75" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <path d="M2.25 2.25L9.75 9.75M9.75 2.25L2.25 9.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
 );
 
@@ -74,7 +74,7 @@ export const ConsentModal: React.FC<ConsentModalProps> = ({ backend, onCancel, o
       {...({ closedby: "any" } as Record<string, string>)}
     >
       <div className="dialog-head">
-        <h1 id="consent-dialog-title">Non-Commercial Model License Consent</h1>
+        <h1 id="consent-dialog-title">Non-commercial model license consent</h1>
         <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close consent dialog">
           <CloseIcon />
         </button>
@@ -83,7 +83,7 @@ export const ConsentModal: React.FC<ConsentModalProps> = ({ backend, onCancel, o
         {backend && (
           <>
             <div className="inline-alert alert-warn">
-              <strong>{backend.label}</strong> ({backend.repo_id}) is licensed under{" "}
+              <strong>{backend.label}</strong> (<span className="mono">{backend.repo_id}</span>) is licensed under{" "}
               <strong>{backend.license}</strong> and is restricted to non-commercial use.
             </div>
             <p style={{ margin: 0, fontSize: "13px", color: "var(--ink-2)" }}>
@@ -92,7 +92,7 @@ export const ConsentModal: React.FC<ConsentModalProps> = ({ backend, onCancel, o
             </p>
             <p style={{ margin: 0, fontSize: "12px", color: "var(--ink-3)" }}>
               For commercially permissive projects with zero prompts, use the default Apache-2.0 backend{" "}
-              <code>vda-metric-small</code>.
+              <code className="mono">vda-metric-small</code>.
             </p>
           </>
         )}
@@ -107,7 +107,7 @@ export const ConsentModal: React.FC<ConsentModalProps> = ({ backend, onCancel, o
           data-testid="accept-consent-btn"
           onClick={() => backend && onAccept(backend)}
         >
-          Accept Non-Commercial Terms &amp; Run
+          Accept non-commercial terms &amp; run
         </button>
       </div>
     </dialog>
@@ -160,6 +160,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (open) setOutputDir(defaultDir);
   }, [open, defaultDir]);
 
+  const selectedCount = [renderVideo, exportExr, exportMatte, exportResolve, exportBlender].filter(Boolean).length;
+
   return (
     <dialog
       ref={ref}
@@ -168,7 +170,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       {...({ closedby: "any" } as Record<string, string>)}
     >
       <div className="dialog-head">
-        <h1 id="export-dialog-title">Export Rack-Focus &amp; VFX Deliverables</h1>
+        <h1 id="export-dialog-title">Export rack-focus &amp; VFX deliverables</h1>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close export dialog">
           <CloseIcon />
         </button>
@@ -207,7 +209,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <path
                 d="M4.25 6.25L8 10l3.75-3.75"
                 stroke="currentColor"
-                strokeWidth="1.4"
+                strokeWidth="1.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -215,13 +217,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
         </div>
 
-        <div className="field-stack" style={{ gap: "4px" }}>
+        <div className="dialog-deliverables">
           <label className="switch-row">
             <span className="switch-copy">
               <span className="switch-title">Rendered rack-focus video</span>
-              <span className="switch-sub">
-                {apertureShape} · {sensorWidthMm}mm · {colorSpace.toUpperCase()} · max {maxBlurPx}px · bloom {highlightGain.toFixed(1)}x
-                {edgeRefine ? " · RGB edge refine" : ""}
+              <span className="switch-sub mono">
+                {apertureShape} · {sensorWidthMm}mm · {colorSpace.toUpperCase()} · max {maxBlurPx}px · bloom{" "}
+                {highlightGain.toFixed(1)}x{edgeRefine ? " · edge refine" : ""}
               </span>
             </span>
             <span className="sw-control">
@@ -310,29 +312,34 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </label>
         </div>
       </div>
-      <div className="dialog-foot">
-        <button type="button" className="bar-btn" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="bar-btn bar-btn-primary"
-          data-testid="confirm-export-btn"
-          disabled={!renderVideo && !exportExr && !exportMatte && !exportResolve && !exportBlender}
-          onClick={() =>
-            onConfirm({
-              output_dir: outputDir.trim() || null,
-              video_format: videoFormat,
-              render_video: renderVideo,
-              export_exr: exportExr,
-              export_matte_png16: exportMatte,
-              export_resolve: exportResolve,
-              export_blender: exportBlender,
-            })
-          }
-        >
-          Start Local Export
-        </button>
+      <div className="dialog-foot dialog-foot-spread">
+        <span className="mono dialog-count">
+          {selectedCount} deliverable{selectedCount === 1 ? "" : "s"} selected
+        </span>
+        <div className="dialog-foot-actions">
+          <button type="button" className="bar-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="bar-btn bar-btn-primary"
+            data-testid="confirm-export-btn"
+            disabled={selectedCount === 0}
+            onClick={() =>
+              onConfirm({
+                output_dir: outputDir.trim() || null,
+                video_format: videoFormat,
+                render_video: renderVideo,
+                export_exr: exportExr,
+                export_matte_png16: exportMatte,
+                export_resolve: exportResolve,
+                export_blender: exportBlender,
+              })
+            }
+          >
+            Start local export
+          </button>
+        </div>
       </div>
     </dialog>
   );

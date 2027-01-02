@@ -27,9 +27,11 @@ function readStoredTheme(): "light" | "dark" {
 
 const CloseIcon: React.FC<{ size?: number }> = ({ size = 12 }) => (
   <svg width={size} height={size} viewBox="0 0 12 12" fill="none" aria-hidden="true">
-    <path d="M2.25 2.25L9.75 9.75M9.75 2.25L2.25 9.75" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <path d="M2.25 2.25L9.75 9.75M9.75 2.25L2.25 9.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
 );
+
+const OVERLAY_MODES: OverlayMode[] = ["bokeh", "original", "depth", "peaking", "split"];
 
 export const App: React.FC = () => {
   const [theme, setTheme] = useState<"light" | "dark">(readStoredTheme);
@@ -85,12 +87,45 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try {
-      window.localStorage.setItem("booyaka:theme", theme);
-    } catch {
-      // Ignore storage errors.
-    }
   }, [theme]);
+
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const onScheme = (ev: MediaQueryListEvent) => {
+      try {
+        if (window.localStorage.getItem("booyaka:theme")) return;
+      } catch {
+        // Ignore storage errors.
+      }
+      setTheme(ev.matches ? "dark" : "light");
+    };
+    mq?.addEventListener?.("change", onScheme);
+
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      const data = ev.data as { type?: string; theme?: string } | null;
+      if (data?.type === "booyaka:theme" && (data.theme === "light" || data.theme === "dark")) {
+        setTheme(data.theme);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      mq?.removeEventListener?.("change", onScheme);
+      window.removeEventListener("message", onMessage);
+    };
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem("booyaka:theme", next);
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }, []);
 
   const refreshKeyframes = useCallback(async () => {
     const res = await api.getKeyframes();
@@ -448,6 +483,9 @@ export const App: React.FC = () => {
       } else if (ev.key === "ArrowRight" && project?.loaded) {
         ev.preventDefault();
         handleSeek(currentFrame + 1);
+      } else if (/^[1-5]$/.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        ev.preventDefault();
+        setOverlay(OVERLAY_MODES[Number(ev.key) - 1]);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -499,11 +537,11 @@ export const App: React.FC = () => {
           <span className="brand-name">FocusPull</span>
           <span className="brand-sep" aria-hidden="true">/</span>
           <span className="brand-sub">STUDIO</span>
-          <span className="brand-ver">v{project?.version ?? "1.2.0"}</span>
+          <span className="brand-ver">v{project?.version ?? "1.3.0"}</span>
         </div>
 
         <nav className="topbar-tabs" role="tablist" aria-label="Preview overlay mode">
-          {(["bokeh", "original", "depth", "peaking", "split"] as OverlayMode[]).map((mode) => (
+          {OVERLAY_MODES.map((mode) => (
             <button
               key={mode}
               type="button"
@@ -551,17 +589,17 @@ export const App: React.FC = () => {
             type="button"
             className="icon-btn"
             data-testid="theme-toggle"
-            onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            onClick={toggleTheme}
             aria-label="Switch light or dark theme"
-            title={theme === "dark" ? "Switch to Warm Stone (light)" : "Switch to Matte Carbon (dark)"}
+            title={theme === "dark" ? "Switch to Pure Paper (light)" : "Switch to Crisp Obsidian (dark)"}
           >
             {theme === "dark" ? (
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.35" />
+                <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.5" />
                 <path
                   d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35L3.6 12.4"
                   stroke="currentColor"
-                  strokeWidth="1.3"
+                  strokeWidth="1.5"
                   strokeLinecap="round"
                 />
               </svg>
@@ -570,7 +608,7 @@ export const App: React.FC = () => {
                 <path
                   d="M12.75 9.9A5.25 5.25 0 0 1 6.1 3.25a5.5 5.5 0 1 0 6.65 6.65z"
                   stroke="currentColor"
-                  strokeWidth="1.35"
+                  strokeWidth="1.5"
                   strokeLinejoin="round"
                 />
               </svg>
@@ -985,7 +1023,7 @@ export const App: React.FC = () => {
                     <span className="kf-fstop">f/{kf.fstop.toFixed(1)}</span>
                     <button
                       type="button"
-                      className="kf-ease"
+                      className={`kf-ease kf-ease-${kf.easing}`}
                       title="Cycle segment easing (cubic / linear / hold)"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1086,7 +1124,7 @@ export const App: React.FC = () => {
                   <div className="job-progress-track">
                     <div className="job-progress-fill" style={{ width: `${activeJob.percent}%` }} />
                   </div>
-                  <span>{activeJob.percent}%</span>
+                  <span className="mono job-pct">{activeJob.percent}%</span>
                 </div>
               )}
 
@@ -1133,6 +1171,9 @@ export const App: React.FC = () => {
                       {Math.round(split * 100)}%
                     </span>
                   </div>
+                  <div className="stage-toolbar-right">
+                    <span className="field-hint">Left: Source · Right: Bokeh</span>
+                  </div>
                 </div>
               )}
 
@@ -1146,6 +1187,12 @@ export const App: React.FC = () => {
                     data-testid="preview-canvas"
                     onClick={(e) => void handleCanvasClick(e)}
                   />
+                  {overlay === "split" && (
+                    <>
+                      <span className="split-tag split-tag-left">Source</span>
+                      <span className="split-tag split-tag-right">Bokeh</span>
+                    </>
+                  )}
                   {reticle && (
                     <div
                       className="focus-reticle"
@@ -1195,23 +1242,48 @@ export const App: React.FC = () => {
 
                 <div className="pipe-strip">
                   <div className="pipe-node">
-                    <span className="pipe-num">01</span>
-                    <span className="pipe-name">Metric Depth</span>
+                    <div className="pipe-node-top">
+                      <span className="pipe-num">01</span>
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M8 2L14 5.5 8 9 2 5.5 8 2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                        <path d="M2 8.75L8 12.25l6-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </div>
+                    <span className="pipe-name">Metric depth</span>
                     <span className="pipe-desc">Apache-2.0 VDA / DP2</span>
                   </div>
                   <div className="pipe-node">
-                    <span className="pipe-num">02</span>
-                    <span className="pipe-name">Click Focus</span>
+                    <div className="pipe-node-top">
+                      <span className="pipe-num">02</span>
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="4.5" stroke="currentColor" strokeWidth="1.5" />
+                        <path d="M8 1.5v2.25M8 12.25v2.25M1.5 8h2.25M12.25 8h2.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                      </svg>
+                    </div>
+                    <span className="pipe-name">Click focus</span>
                     <span className="pipe-desc">Probe Z in meters</span>
                   </div>
                   <div className="pipe-node">
-                    <span className="pipe-num">03</span>
-                    <span className="pipe-name">CUDA Bokeh</span>
+                    <div className="pipe-node-top">
+                      <span className="pipe-num">03</span>
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+                        <circle cx="8" cy="8" r="2.25" stroke="currentColor" strokeWidth="1.5" />
+                        <path d="M8 2l2.1 4.2M13.2 5L9.5 6.8M13.2 11l-3.4-1.6M8 14L5.9 9.8M2.8 11l3.7-1.8M2.8 5l3.4 1.6" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+                      </svg>
+                    </div>
+                    <span className="pipe-name">CUDA bokeh</span>
                     <span className="pipe-desc">Thin-lens linear CoC</span>
                   </div>
                   <div className="pipe-node">
-                    <span className="pipe-num">04</span>
-                    <span className="pipe-name">VFX Export</span>
+                    <div className="pipe-node-top">
+                      <span className="pipe-num">04</span>
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3 10.5v2A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5v-2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        <path d="M8 2.25v7.5M5.25 7L8 9.75 10.75 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </div>
+                    <span className="pipe-name">VFX export</span>
                     <span className="pipe-desc">EXR32 / Resolve / MP4</span>
                   </div>
                 </div>
@@ -1239,7 +1311,7 @@ export const App: React.FC = () => {
       {envOpen && <div className="drawer-scrim" onClick={() => setEnvOpen(false)} />}
       <aside className={`slide-drawer${envOpen ? " open" : ""}`} aria-hidden={!envOpen}>
         <div className="drawer-head">
-          <h2>Environment Diagnostics</h2>
+          <h2>Environment diagnostics</h2>
           <button type="button" className="icon-btn" onClick={() => setEnvOpen(false)} aria-label="Close diagnostics">
             <CloseIcon />
           </button>
@@ -1280,6 +1352,10 @@ export const App: React.FC = () => {
           <div className="shortcut-row">
             <span>Step frame</span>
             <kbd>Left / Right</kbd>
+          </div>
+          <div className="shortcut-row">
+            <span>Switch overlay mode</span>
+            <kbd>1 - 5</kbd>
           </div>
           <div className="shortcut-row">
             <span>Toggle shortcuts</span>
