@@ -5,8 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>FocusPull / STUDIO - Metric Video Depth &amp; Bokeh Workbench</title>
-    <script type="module" crossorigin src="/assets/index-FrDyGuf_.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-Dm4-yaib.css">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("booyaka:theme");
+          var theme =
+            saved === "light" || saved === "dark"
+              ? saved
+              : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          document.documentElement.dataset.theme = theme;
+          if (new URLSearchParams(window.location.search).get("embed") === "1") {
+            document.documentElement.dataset.embed = "1";
+          }
+        } catch (e) {
+          // Ignore storage or URL errors.
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-Dz5zg3fg.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-ogHr0Zw3.css">
   </head>
   <body>
     <div id="root"></div>
