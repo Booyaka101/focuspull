@@ -280,6 +280,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           setDrag(null);
           onMoveKeyframe(finalDrag.origFrame, finalDrag.frame, finalDrag.focusM);
         }}
+        onPointerCancel={() => setDrag(null)}
       >
         <svg className="timeline-svg" viewBox={`0 0 ${size.width} ${size.height}`} aria-hidden="true">
           <defs>
@@ -303,18 +304,21 @@ export const Timeline: React.FC<TimelineProps> = ({
 
           {tickFrames.map((f) => {
             const tx = frameToX(f);
+            const showLabel = tx < size.width - 56;
             return (
               <g key={f}>
                 <line x1={tx.toFixed(1)} y1={0} x2={tx.toFixed(1)} y2={size.height} stroke="var(--border)" strokeWidth="1" />
-                <text
-                  x={(tx + 4).toFixed(1)}
-                  y={size.height - 4}
-                  fill="var(--ink-3)"
-                  fontSize="9.5"
-                  fontFamily="var(--font-mono)"
-                >
-                  F{f}
-                </text>
+                {showLabel && (
+                  <text
+                    x={(tx + 4).toFixed(1)}
+                    y={size.height - 4}
+                    fill="var(--ink-3)"
+                    fontSize="9.5"
+                    fontFamily="var(--font-mono)"
+                  >
+                    F{f}
+                  </text>
+                )}
               </g>
             );
           })}

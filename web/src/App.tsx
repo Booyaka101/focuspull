@@ -541,7 +541,7 @@ export const App: React.FC = () => {
         </div>
 
         <nav className="topbar-tabs" role="tablist" aria-label="Preview overlay mode">
-          {(["bokeh", "original", "depth", "peaking", "split"] as OverlayMode[]).map((mode) => (
+          {OVERLAY_MODES.map((mode) => (
             <button
               key={mode}
               type="button"
